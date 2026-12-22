@@ -220,7 +220,20 @@ $('go').onclick = async () => {
     const { HandLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
     detector = await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN + '/wasm'),
       { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 1 });
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
+    } catch (e) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        if ($('mic')) $('mic').textContent = 'ক্যামেরা ওপেন হলো, মাইক নেই (ভয়েস কমান্ড কাজ করবে না)';
+      } catch (e2) {
+        $('msg').textContent = 'ক্যামেরা পারমিশন ডিনায়েড। ব্রাউজারের লক আইকনে ক্যামেরা এনাবল করুন।';
+        $('go').disabled = false;
+        return;
+      }
+    }
+    video.srcObject = stream;
     await video.play();
     const W = video.videoWidth, H = video.videoHeight;
     fx.width = W; fx.height = H;
