@@ -9,11 +9,18 @@ const WEAPONS = {
   shotgun: { color: 0xff5577, ammo: 6,  delay: 600, spread: [-.18, -.09, 0, .09, .18], radius: 14, freq: 90 }
 };
 
-let THREE, renderer, scene, camera, gun, detector, audio;
+let THREE, renderer, scene, camera, gun, detector, audio, audioReady = false;
 let weapon = null, ammo = 0, score = 0, combo = 0, lastShot = 0, triggered = false, flash = 0;
 let aim = null, drones = [], sparks = [], beams = [];
 
+function ensureAudio() {
+  if (!audio) { audio = new AudioContext(); }
+  if (audio.state === 'suspended') { audio.resume(); }
+  audioReady = true;
+}
+
 function sound(freq, time = .18, type = 'sawtooth') {
+  if (!audioReady) return;
   const osc = audio.createOscillator(), vol = audio.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(freq * 2, audio.currentTime);
@@ -25,6 +32,7 @@ function sound(freq, time = .18, type = 'sawtooth') {
   osc.stop(audio.currentTime + time);
 }
 function noiseSound(time = .05, gain = .15) {
+  if (!audioReady) return;
   const buf = audio.createBuffer(1, audio.sampleRate * time, audio.sampleRate);
   const d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * gain;
@@ -44,7 +52,6 @@ function buildGun(color) {
     mesh.rotation.z = rz;
     gun.add(mesh);
   };
-  // Model units: grip at origin, barrel points to +x
   add(new THREE.BoxGeometry(100, 34, 30), dark, 30, 20);
   add(new THREE.BoxGeometry(26, 55, 24), dark, 0, -16, -.25);
   add(new THREE.CylinderGeometry(11, 11, 75, 20), dark, 110, 24, Math.PI / 2);
@@ -58,12 +65,12 @@ function equip(name) {
   weapon = name;
   ammo = WEAPONS[name].ammo;
   buildGun(WEAPONS[name].color);
-  sound(400, .25, 'square');
+  if (audioReady) sound(400, .25, 'square');
 }
 
 function command(word) {
   if (WEAPONS[word]) equip(word);
-  else if (word === 'reload' && weapon) { equip(weapon); sound(300, .1, 'square'); sound(500, .1, 'square'); }
+  else if (word === 'reload' && weapon) { equip(weapon); if (audioReady) { sound(300, .1, 'square'); sound(500, .1, 'square'); } }
   else if (word === 'hide') { weapon = null; gun && (gun.visible = false); }
 }
 
@@ -112,10 +119,9 @@ function shoot(now) {
   const w = WEAPONS[weapon];
   if (now - lastShot < w.delay) return;
   lastShot = now;
-  if (ammo <= 0) { sound(60, .08, 'square'); return; }
+  if (ammo <= 0) { if (audioReady) sound(60, .08, 'square'); return; }
   ammo--;
-  sound(w.freq);
-  noiseSound(.06, .2);
+  if (audioReady) { sound(w.freq); noiseSound(.06, .2); }
   flash = 1;
   let hit = false;
   for (const off of w.spread) {
@@ -128,7 +134,7 @@ function shoot(now) {
       score += 10 * ++combo;
       end = along;
       for (let i = 0; i < 45; i++) sparks.push({ x: d.x, y: d.y, vx: Math.random() * 20 - 10, vy: Math.random() * 20 - 10, life: 1.2 });
-      sound(120, .35);
+      if (audioReady) sound(120, .35);
       return false;
     });
     beams.push({ x: aim.x, y: aim.y, ex: aim.x + dx * end, ey: aim.y + dy * end, color: '#' + w.color.toString(16).padStart(6, '0'), life: 1 });
@@ -151,7 +157,6 @@ function track(now) {
   gun.position.set(p[5].x, fx.height - p[5].y - 15 * size, 0);
   gun.rotation.set(.35, 0, -angle);
   gun.scale.set(size, size * flip, size);
-  // Muzzle tip, a little above the index finger line
   aim = { angle, x: p[5].x + Math.cos(angle) * 150 * size, y: p[5].y + Math.sin(angle) * 150 * size - 8 * size };
 
   const thumb = d(4, 5) / palm;
@@ -200,22 +205,22 @@ function loop(now) {
   sparks = sparks.filter(s => s.life > 0);
 
   renderer.render(scene, camera);
-  $('hud').innerHTML = `Weapon: ${weapon || 'say "gun"'}<br>Ammo: ${weapon ? ammo : 0}<br>Score: ${score}<br>Combo: ${combo}`;
+  $('hud').innerHTML = `অস্ত্র: ${weapon || 'বলুন "গান"'}<br>গুলি: ${weapon ? ammo : 0}<br>স্কোর: ${score}<br>কম্বো: ${combo}`;
   requestAnimationFrame(loop);
 }
 
 addEventListener('keydown', e => {
   if (!detector || !$('start').hidden) return;
   const name = { 1: 'gun', 2: 'laser', 3: 'shotgun', r: 'reload', h: 'hide' }[e.key.toLowerCase()];
-  if (name) command(name);
-  if (e.code === 'Space') { e.preventDefault(); shoot(performance.now()); }
+  if (name) { ensureAudio(); command(name); }
+  if (e.code === 'Space') { e.preventDefault(); ensureAudio(); shoot(performance.now()); }
 });
 
 $('go').onclick = async () => {
+  ensureAudio();
   $('go').disabled = true;
-  $('msg').textContent = 'Loading…';
+  $('msg').textContent = 'লোড হচ্ছে…';
   try {
-    audio = new AudioContext();
     THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
     const { HandLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
     detector = await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN + '/wasm'),
@@ -228,7 +233,7 @@ $('go').onclick = async () => {
         stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
         if ($('mic')) $('mic').textContent = 'ক্যামেরা ওপেন হলো, মাইক নেই (ভয়েস কমান্ড কাজ করবে না)';
       } catch (e2) {
-        $('msg').textContent = 'ক্যামেরা পারমিশন ডিনায়েড। ব্রাউজারের লক আইকনে ক্যামেরা এনাবল করুন।';
+        $('msg').textContent = 'ক্যামেরা পারমিশন ডিনায়েড। লক আইকনে ক্যামেরা এনাবল করুন।';
         $('go').disabled = false;
         return;
       }
@@ -248,7 +253,26 @@ $('go').onclick = async () => {
     try { listen(); } catch (e) { if ($('mic')) $('mic').textContent = 'মাইক ফেইলড: ' + e.message; }
     requestAnimationFrame(loop);
   } catch (err) {
-    $('msg').textContent = 'Could not start: ' + err.message;
+    $('msg').textContent = 'শুরু হয়নি: ' + err.message;
     $('go').disabled = false;
   }
 };
+
+// Touch controls for mobile
+document.querySelectorAll('.btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    ensureAudio();
+    const weapon = btn.dataset.weapon;
+    const action = btn.dataset.action;
+    if (weapon) command(weapon);
+    else if (action === 'reload') command('reload');
+    else if (action === 'hide') command('hide');
+  });
+});
+
+// Touch fire on canvas
+fx.addEventListener('pointerdown', e => {
+  if (!detector || !$('start').hidden || !weapon) return;
+  ensureAudio();
+  shoot(performance.now());
+});
