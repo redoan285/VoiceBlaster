@@ -24,6 +24,14 @@ function sound(freq, time = .18, type = 'sawtooth') {
   osc.start();
   osc.stop(audio.currentTime + time);
 }
+function noiseSound(time = .05, gain = .15) {
+  const buf = audio.createBuffer(1, audio.sampleRate * time, audio.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * gain;
+  const n = audio.createBufferSource(), v = audio.createGain();
+  n.buffer = buf; n.connect(v).connect(audio.destination); v.gain.setValueAtTime(1, audio.currentTime);
+  n.start(); n.stop(audio.currentTime + time);
+}
 
 function buildGun(color) {
   if (gun) scene.remove(gun);
@@ -55,7 +63,7 @@ function equip(name) {
 
 function command(word) {
   if (WEAPONS[word]) equip(word);
-  else if (word === 'reload' && weapon) equip(weapon);
+  else if (word === 'reload' && weapon) { equip(weapon); sound(300, .1, 'square'); sound(500, .1, 'square'); }
   else if (word === 'hide') { weapon = null; gun && (gun.visible = false); }
 }
 
@@ -107,6 +115,7 @@ function shoot(now) {
   if (ammo <= 0) { sound(60, .08, 'square'); return; }
   ammo--;
   sound(w.freq);
+  noiseSound(.06, .2);
   flash = 1;
   let hit = false;
   for (const off of w.spread) {
@@ -118,7 +127,7 @@ function shoot(now) {
       hit = true;
       score += 10 * ++combo;
       end = along;
-      for (let i = 0; i < 30; i++) sparks.push({ x: d.x, y: d.y, vx: Math.random() * 14 - 7, vy: Math.random() * 14 - 7, life: 1 });
+      for (let i = 0; i < 45; i++) sparks.push({ x: d.x, y: d.y, vx: Math.random() * 20 - 10, vy: Math.random() * 20 - 10, life: 1.2 });
       sound(120, .35);
       return false;
     });
@@ -211,7 +220,7 @@ $('go').onclick = async () => {
     const { HandLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
     detector = await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(CDN + '/wasm'),
       { baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 1 });
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
     await video.play();
     const W = video.videoWidth, H = video.videoHeight;
     fx.width = W; fx.height = H;
@@ -223,7 +232,7 @@ $('go').onclick = async () => {
     sun.position.set(1, 2, 3);
     scene.add(sun, new THREE.AmbientLight(0xffffff, 1.2));
     $('start').hidden = true;
-    listen();
+    try { listen(); } catch (e) { if ($('mic')) $('mic').textContent = 'মাইক ফেইলড: ' + e.message; }
     requestAnimationFrame(loop);
   } catch (err) {
     $('msg').textContent = 'Could not start: ' + err.message;
