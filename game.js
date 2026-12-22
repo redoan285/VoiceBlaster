@@ -61,24 +61,42 @@ function command(word) {
 
 function listen() {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) return;
-  const rec = new Speech(), done = {};
+  const mic = $('mic');
+  if (!Speech) {
+    if (mic) mic.textContent = 'মাইক সমর্থিত নয় (শুধু Chrome/Edge-এ কাজ করবে)';
+    return;
+  }
+  let rec;
+  try { rec = new Speech(); } catch (e) {
+    if (mic) mic.textContent = 'মাইক শুরু হয়নি: ' + e.message;
+    return;
+  }
+  const done = {};
   let stopped = false;
   rec.continuous = rec.interimResults = true;
   rec.lang = 'en-US';
   rec.onresult = e => {
+    if (mic) mic.textContent = 'মাইক শোনা চলছে…';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const words = e.results[i][0].transcript.toLowerCase().match(/shotgun|gun|laser|reload|hide/g) || [];
       words.slice(done[i] || 0).forEach(command);
       done[i] = Math.max(done[i] || 0, words.length);
     }
   };
-  rec.onerror = e => { if (e.error === 'not-allowed') stopped = true; };
+  rec.onerror = e => {
+    if (mic) mic.textContent = 'মাইক এরর: ' + e.error;
+    if (e.error === 'not-allowed') stopped = true;
+  };
   rec.onend = () => {
     for (const k in done) delete done[k];
-    if (!stopped) rec.start();
+    if (!stopped) { try { rec.start(); } catch (e) {} }
   };
-  rec.start();
+  try {
+    rec.start();
+    if (mic) mic.textContent = 'মাইক চালু আছে – বলুন: gun / laser / shotgun / reload / hide';
+  } catch (e) {
+    if (mic) mic.textContent = 'মাইক চালু হয়নি: ' + e.message;
+  }
 }
 
 function shoot(now) {
